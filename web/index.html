@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Конструктор портфеля</title>
+<meta name="claude:search" content="Bilingual (Russian/English) interactive investment portfolio builder for beginners and professionals. The user sets amount in rubles or dollars, goal, horizon, risk tolerance and sectors (AI, healthcare and others); the app builds a diversified portfolio with concrete tickers, adds gold and bonds for balance, and estimates risk with a classical model — volatility, VaR, Sharpe ratio. Like a robo-advisor.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* layout: bilingual guided builder — controls panel + live result; risk from a covariance model */
+:root{
+--bg:#eef2f0;--surface:#ffffff;--ink:#17211f;--muted:#5d6b67;--line:#dde4e1;
+--accent:#0b6b5e;--accent-soft:#e3efec;--good:#167c51;--bad:#bf463b;--warn:#9a6a14;--warn-soft:#f6edda;
+--dsp:"Fraunces",Georgia,serif;--body:"IBM Plex Sans",system-ui,sans-serif;}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+--bg:#0e1513;--surface:#15201e;--ink:#e9f1ee;--muted:#9fb0ab;--line:#26332f;
+--accent:#53b9a7;--accent-soft:#16302a;--good:#4fb488;--bad:#e0776c;--warn:#d1a24e;--warn-soft:#2a2516;color-scheme:dark;}}
+:root[data-theme="dark"]{
+--bg:#0e1513;--surface:#15201e;--ink:#e9f1ee;--muted:#9fb0ab;--line:#26332f;
+--accent:#53b9a7;--accent-soft:#16302a;--good:#4fb488;--bad:#e0776c;--warn:#d1a24e;--warn-soft:#2a2516;color-scheme:dark;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);
+line-height:1.55;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.wrap{max-width:1060px;margin:0 auto;padding:0 16px}
+h1,h2,h3{font-family:var(--dsp);font-weight:600;text-wrap:balance;margin:0}
+.badge{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:600;
+letter-spacing:.02em;color:var(--accent);background:var(--accent-soft);padding:5px 11px;border-radius:999px;text-transform:uppercase}
+header{padding:36px 0 22px}
+header .brand{font-family:var(--dsp);font-size:15px;color:var(--muted);letter-spacing:.04em;margin-bottom:13px}
+header h1{font-size:clamp(27px,4.8vw,40px);line-height:1.09;letter-spacing:-.01em}
+header p.sub{color:var(--muted);font-size:16.5px;max-width:64ch;margin:13px 0 0}
+.topctl{position:fixed;top:14px;right:14px;z-index:5;display:flex;gap:8px}
+.topctl .tg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--surface)}
+.topctl .tg button{border:0;background:none;color:var(--muted);font-family:var(--body);font-size:12px;font-weight:600;padding:7px 10px;cursor:pointer}
+.topctl .tg button[aria-pressed="true"]{background:var(--accent);color:#fff}
+.topctl .one{border:1px solid var(--line);background:var(--surface);color:var(--muted);border-radius:9px;padding:7px 10px;cursor:pointer;font-family:var(--body);font-size:12px}
+</style>
+<div class="topctl">
+  <span class="tg" id="lang" role="group" aria-label="Language"><button data-l="ru" aria-pressed="true">RU</button><button data-l="en" aria-pressed="false">EN</button></span>
+  <button class="one" id="theme" aria-label="Theme">◐</button>
+</div>
+<header class="wrap">
+<div class="brand" data-i18n="brand">ФОЛИО · прототип</div>
+<span class="badge" data-i18n="badge">● Демонстрация, не рекомендация</span>
+<h1 data-i18n="h1">Соберём портфель под вашу цель</h1>
+<p class="sub" data-i18n="sub">Ответьте на несколько вопросов — приложение подберёт распределение с конкретными бумагами, само добавит золото и облигации для баланса и оценит риск классической эконометрической моделью. Подходит и новичку, и профессионалу.</p>
+</header>
+
+<style>
+.app{display:grid;grid-template-columns:360px 1fr;gap:18px;align-items:start}
+@media (max-width:820px){.app{grid-template-columns:1fr}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px}
+.block{margin-bottom:20px}
+.block:last-child{margin-bottom:0}
+.block > .lab{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;margin-bottom:9px;display:flex;justify-content:space-between;align-items:center}
+.cur-tog{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.cur-tog button{border:0;background:var(--bg);color:var(--muted);font-family:var(--body);font-size:12px;font-weight:600;padding:4px 10px;cursor:pointer}
+.cur-tog button[aria-pressed="true"]{background:var(--accent);color:#fff}
+.amount{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:0 12px}
+.amount:focus-within{border-color:var(--accent)}
+.amount .csym{color:var(--muted);font-size:18px;min-width:16px;text-align:center}
+.amount input{border:0;background:none;color:var(--ink);font-family:var(--body);font-size:20px;font-weight:600;padding:11px 8px;width:100%;outline:none;font-variant-numeric:tabular-nums}
+.opts{display:flex;flex-direction:column;gap:7px}
+.opt{text-align:left;border:1px solid var(--line);background:var(--bg);border-radius:11px;padding:10px 13px;cursor:pointer;font-family:var(--body);color:var(--ink);transition:border-color .15s,background .15s}
+.opt:hover{border-color:var(--accent)}
+.opt[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.opt b{font-weight:600;font-size:14.5px}
+.opt small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.seg{display:flex;gap:6px}
+.seg button{flex:1;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:9px 6px;cursor:pointer;font-family:var(--body);color:var(--ink);font-size:13px;transition:border-color .15s,background .15s}
+.seg button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);font-weight:600}
+.risk-row{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:4px}
+.risk-row b{color:var(--accent);font-weight:600}
+input[type=range]{width:100%;accent-color:var(--accent);height:24px;cursor:pointer}
+.risk-ends{display:flex;justify-content:space-between;font-size:11px;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+.chip{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:7px 13px;cursor:pointer;font-family:var(--body);color:var(--ink);font-size:13px;transition:border-color .15s,background .15s}
+.chip[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);font-weight:600}
+.hint{font-size:12px;color:var(--muted);margin-top:8px}
+.search{width:100%;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:13px;padding:8px 11px;outline:none;margin-bottom:9px}
+.search:focus{border-color:var(--accent)}
+.catalog{display:flex;flex-wrap:wrap;gap:6px;max-height:380px;overflow-y:auto;padding:2px}
+.divtog{display:flex;align-items:center;gap:7px;margin:8px 0 2px;font-size:13px;color:var(--muted);cursor:pointer}
+.divtog input{width:15px;height:15px;accent-color:var(--accent);cursor:pointer}
+.bondlab{margin:12px 0 5px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.bondcat{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.bondcat .bcat{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 9px;font-size:12px;cursor:pointer;line-height:1.15;text-align:left}
+.bondcat .bcat small{display:block;color:var(--muted);font-size:10px}
+.bondcat .bcat[aria-pressed="true"]{border-color:var(--accent);background:rgba(45,122,90,.09)}
+.presets{display:flex;flex-direction:column;gap:8px}
+.preset{text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:11px 13px;cursor:pointer;font-family:var(--body);color:var(--ink);transition:border-color .15s,background .15s}
+.preset:hover{border-color:var(--accent)}
+.preset[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.preset .pt{display:block;font-weight:700;font-size:14px;margin-bottom:3px}
+.preset[aria-pressed="true"] .pt{color:var(--accent)}
+.preset .pd{display:block;font-size:12px;color:var(--muted);line-height:1.4}
+.methodseg{display:flex;flex-wrap:wrap;gap:6px}
+.methodseg button{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 10px;font-size:12px;cursor:pointer}
+.methodseg button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);font-weight:600}
+.tkchip{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 9px;cursor:pointer;font-family:var(--body);font-size:12.5px;color:var(--ink);display:inline-flex;gap:6px;align-items:baseline;transition:border-color .15s,background .15s}
+.tkchip:hover{border-color:var(--accent)}
+.tkchip[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);font-weight:600}
+.tkchip small{color:var(--muted);font-size:10px}
+</style>
+<div class="wrap app">
+  <div class="card" role="group">
+    <div class="block">
+      <div class="lab"><span data-i18n="l_amount">Сумма инвестиций</span>
+        <span class="cur-tog" id="cur" role="group" aria-label="Currency"><button data-c="usd" aria-pressed="true">$</button><button data-c="rub" aria-pressed="false">₽</button></span>
+      </div>
+      <div class="amount"><span class="csym" id="csym">$</span><input id="amt" type="text" inputmode="numeric" value="10 000" autocomplete="off"></div>
+    </div>
+    <div class="block">
+      <div class="lab"><span data-i18n="l_mode">Режим</span></div>
+      <div class="seg" id="mode" role="group"><button data-m="guided" aria-pressed="true" data-i18n="mode_guided">Простой</button><button data-m="ready" aria-pressed="false" data-i18n="mode_ready">Наборы</button><button data-m="pro" aria-pressed="false" data-i18n="mode_pro">Профи</button></div>
+    </div>
+    <div class="block m-ready" style="display:none">
+      <div class="lab"><span data-i18n="l_presets">Готовый набор</span></div>
+      <div class="presets" id="presets"></div>
+      <p class="hint" data-i18n="presets_hint"></p>
+    </div>
+    <div class="block m-guided">
+      <div class="lab"><span data-i18n="l_goal">Ваша цель</span></div>
+      <div class="opts" id="goals"></div>
+    </div>
+    <div class="block m-pro" style="display:none">
+      <div class="lab"><span data-i18n="l_catalog">Выберите бумаги</span></div>
+      <input id="search" class="search" type="text" data-i18n-ph="pro_search" autocomplete="off">
+      <label class="divtog"><input type="checkbox" id="divonly"><span data-i18n="div_only">Только дивидендные</span></label>
+      <div class="filterlab" data-i18n="f_type">Тип</div>
+      <div class="filters" id="typefilter"></div>
+      <div class="filterlab" data-i18n="f_region">Регион</div>
+      <div class="filters" id="regionfilter"></div>
+      <div class="catalog" id="catalog"></div>
+      <p class="hint" data-i18n="pro_hint"></p>
+    </div>
+    <div class="block m-choose">
+      <div class="lab"><span data-i18n="l_risk">Терпимость к риску</span></div>
+      <div class="risk-row"><span data-i18n="r_profile">Профиль:</span><b id="risklbl"></b></div>
+      <input type="range" min="0" max="100" value="50" id="risk" aria-label="Risk tolerance">
+      <div class="risk-ends"><span data-i18n="r_caut">Осторожно</span><span data-i18n="r_aggr">Агрессивно</span></div>
+    </div>
+    <div class="block m-choose">
+      <div class="lab"><span data-i18n="l_method">Метод подбора весов</span></div>
+      <div class="methodseg" id="methods"></div>
+      <p class="hint" id="methodhint"></p>
+    </div>
+    <div class="block m-guided">
+      <div class="lab"><span data-i18n="l_horizon">Срок инвестирования</span></div>
+      <div class="seg" id="horizon"></div>
+    </div>
+    <div class="block m-guided">
+      <div class="lab"><span data-i18n="l_sectors">Что вам интересно</span></div>
+      <div class="chips" id="sectors"></div>
+      <p class="hint" data-i18n="hint">Выберите близкие сектора — остальное добавим для диверсификации. Можно ничего не выбирать: соберём широкий портфель.</p>
+    </div>
+  </div>
+
+  <style>
+  .res-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+  .res-head h3{font-size:21px}
+  .res-head .lvl{font-size:13px;color:var(--muted)}
+  .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px;margin:16px 0}
+  @media (max-width:560px){.tiles{grid-template-columns:repeat(2,1fr)}}
+  .tile{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;position:relative}
+  .tile .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em;padding-right:18px}
+  .tile .v{font-family:var(--dsp);font-size:23px;font-weight:600;margin-top:3px;letter-spacing:-.01em}
+  .tile .d{font-size:11px;color:var(--muted);margin-top:3px;line-height:1.35}
+  .tile .q{position:absolute;top:8px;right:8px;width:18px;height:18px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--muted);font-size:11px;line-height:1;cursor:pointer;padding:0;display:flex;align-items:center;justify-content:center}
+  .tile .q:hover{border-color:var(--accent);color:var(--accent)}
+  .tile .bubble{display:none;position:absolute;z-index:20;top:30px;right:8px;left:8px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 10px;font-size:12px;line-height:1.4;color:var(--ink);box-shadow:0 6px 20px rgba(0,0,0,.12)}
+  .tile.open .bubble{display:block}
+  .tile.open{z-index:10}
+  .buylist{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 2px;padding-top:10px;border-top:1px solid var(--line)}
+  .buylist .fractog{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--ink);cursor:pointer}
+  .buylist .fractog input{width:15px;height:15px;accent-color:var(--accent);cursor:pointer}
+  .buylist .lo{font-size:15px;font-weight:700;color:var(--ink);background:var(--accent-soft,#eef3ff);border:1px solid var(--line);border-radius:10px;padding:8px 12px;line-height:1.5}
+  .buylist .lo b{color:var(--accent)}
+  .pricenote{font-size:11.5px;color:var(--muted);margin:6px 2px 0;line-height:1.45}
+  .topup{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+  .topup .tu-head{font-weight:700;font-size:14px;margin-bottom:9px}
+  .topup .tu-row{display:flex;gap:8px;flex-wrap:wrap}
+  .topup .tu-row input{flex:1;min-width:150px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;font-size:14px;background:var(--card,#fff);color:var(--ink)}
+  .topup .tu-row button{padding:10px 16px;border:0;border-radius:9px;background:var(--accent);color:#fff;font-weight:600;cursor:pointer}
+  .topup .tu-lines{margin-top:11px}
+  .topup .tu-line{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:5px 0;border-bottom:1px solid var(--line)}
+  .topup .tu-sum{font-size:15px;font-weight:700;color:var(--ink);background:var(--accent-soft,#eef3ff);border:1px solid var(--line);border-radius:10px;padding:8px 12px;line-height:1.5;margin-top:11px}
+  .topup .tu-sum b{color:var(--accent)}
+  .moneyproj{margin:12px 0 2px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--accent-soft,#eef3ff)}
+  .moneyproj .mp-title{font-size:12px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:var(--muted);margin-bottom:7px}
+  .moneyproj .mp-row{font-size:15px;color:var(--ink);line-height:1.6}
+  .moneyproj .mp-row b{color:var(--accent);font-weight:700}
+  .moneyproj .mp-note{font-size:11.5px;color:var(--muted);margin-top:7px;line-height:1.45}
+  .buildline{font-size:13px;color:var(--muted);margin:14px 0 4px}
+  .buildline b{color:var(--ink);font-weight:600}
+  .grp{border:1px solid var(--line);border-radius:10px;margin-bottom:7px;overflow:hidden;width:100%}
+  .grp .grph{width:100%;display:flex;justify-content:space-between;align-items:center;background:var(--surface);border:none;padding:9px 11px;font-size:13px;font-weight:600;cursor:pointer;color:var(--ink);text-align:left}
+  .grp .grph .arr{transition:transform .15s;color:var(--muted);font-size:12px}
+  .grp.open .grph .arr{transform:rotate(90deg)}
+  .grp .grpb{display:none;flex-wrap:wrap;gap:6px;padding:9px 10px}
+  .grp.open .grpb{display:flex}
+  .filterlab{margin:10px 0 4px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+  .filters{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:2px}
+  .filters .fchip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer;color:var(--ink)}
+  .filters .fchip[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);font-weight:600}
+  .catalog .catrow{display:flex;align-items:baseline;gap:9px;width:100%;text-align:left;border:1px solid transparent;border-bottom:1px solid var(--line);background:none;padding:7px 6px;cursor:pointer}
+  .catalog .catrow:hover{background:var(--surface)}
+  .catalog .catrow[aria-pressed="true"]{background:var(--accent-soft);border-radius:8px;border-color:var(--accent)}
+  .catrow .ct{font-weight:700;font-size:13px;min-width:56px;flex:0 0 auto}
+  .catrow .cn{flex:1 1 auto;font-size:13px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .catrow .cg{flex:0 0 auto;font-size:11px;color:var(--muted);white-space:nowrap}
+  .split{display:grid;grid-template-columns:160px 1fr;gap:22px;align-items:center;margin-top:6px}
+  @media (max-width:560px){.split{grid-template-columns:1fr;gap:16px}}
+  .donut{width:160px;height:160px;border-radius:50%;position:relative;margin:0 auto}
+  .donut::after{content:"";position:absolute;inset:27px;background:var(--surface);border-radius:50%}
+  .donut .mid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+  .donut .mid b{font-family:var(--dsp);font-size:16px}
+  .donut .mid small{font-size:10px;color:var(--muted)}
+  .legend{display:flex;flex-direction:column;gap:9px}
+  .legrow{display:grid;grid-template-columns:11px 1fr auto auto 22px;gap:9px;align-items:start;font-size:13px}
+  .legrow .rmx{width:22px;height:22px;padding:0;border:1px solid var(--line);background:var(--card,#fff);color:var(--muted);border-radius:6px;font-size:15px;line-height:1;cursor:pointer;align-self:center;transition:all .15s}
+  .legrow .rmx:hover{border-color:#e05252;background:#fdecec;color:#e05252}
+  .legrow .sw{width:11px;height:11px;border-radius:3px;margin-top:3px}
+  .legrow .nm b{font-weight:600}
+  .legrow .nm .tk{display:block;color:var(--muted);font-size:11px;margin-top:1px}
+  .legrow .pc{color:var(--muted);min-width:34px;text-align:right}
+  .legrow .amt{font-weight:600;min-width:74px;text-align:right}
+  .divbar{margin-top:18px}
+  .divbar .top{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:6px}
+  .divbar .track{height:8px;background:var(--bg);border:1px solid var(--line);border-radius:5px;overflow:hidden}
+  .divbar .fill{height:100%;background:var(--accent);border-radius:5px}
+  .insight{margin-top:16px;border:1px solid var(--line);border-radius:12px;padding:13px 15px;font-size:13.5px;background:var(--accent-soft)}
+  .insight.warn{background:var(--warn-soft)}
+  .insight p{margin:0 0 7px}
+  .insight p:last-child{margin:0}
+  .insight b{font-weight:600}
+  .note{font-size:12px;color:var(--muted);margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+  </style>
+  <div class="card" id="result" aria-live="polite"></div>
+</div>
+
+<style>
+.evidence{margin:30px 0 8px}
+.evidence h2{font-size:clamp(19px,3.2vw,24px);letter-spacing:-.01em}
+.evidence p.ev-sub{color:var(--muted);max-width:68ch;margin:9px 0 16px;font-size:14.5px}
+.ev-card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px}
+.ev-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+@media (max-width:560px){.ev-grid{grid-template-columns:1fr}}
+.ev-stat{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--bg)}
+.ev-stat .n{font-family:var(--dsp);font-size:26px;font-weight:600}
+.ev-stat .t{font-size:12.5px;color:var(--muted);margin-top:4px}
+.takeaway{background:var(--accent-soft);border:1px solid var(--line);border-radius:12px;padding:13px 15px;margin-top:14px;font-size:13.5px}
+.takeaway b{color:var(--accent)}
+</style>
+<section class="wrap evidence">
+  <h2 data-i18n="ev_h2">Почему этому можно доверять</h2>
+  <p class="ev-sub" data-i18n="ev_sub">В основе — исследование на 253 активах за 2005–2024. Девять стратегий проверены честным бэктестом с учётом издержек. Вывод определил логику приложения: работает дисциплина, а не обещание «предсказать рынок».</p>
+  <div class="ev-card">
+    <div class="ev-grid">
+      <div class="ev-stat"><div class="n" data-i18n="ev_s1n">253</div><div class="t" data-i18n="ev_s1t">актива в 5 классах, история с 2005 года</div></div>
+      <div class="ev-stat"><div class="n" data-i18n="ev_s2n">9</div><div class="t" data-i18n="ev_s2t">стратегий сравнили честно, по годам и с издержками</div></div>
+      <div class="ev-stat"><div class="n" data-i18n="ev_s3n">0,70</div><div class="t" data-i18n="ev_s3t">коэф. Шарпа у простой диверсификации — выше всех ML-моделей</div></div>
+    </div>
+    <div class="takeaway" data-i18n="ev_take">Нейросети с декомпозицией (PatchTST, VMD, ICEEMDAN) <b>не превзошли простую диверсификацию и управление риском</b>. Поэтому приложение строит портфель на этом фундаменте, а не на «предсказании» котировок.</div>
+  </div>
+</section>
+
+<style>
+.foot{margin:26px 0 50px;font-size:12.5px;color:var(--muted);line-height:1.65}
+.foot .wrap-in{border-top:1px solid var(--line);padding-top:18px}
+.foot b{color:var(--ink);font-weight:600}
+.foot p{margin:0 0 10px}
+</style>
+<footer class="foot"><div class="wrap"><div class="wrap-in">
+<p data-i18n="foot1"></p>
+<p data-i18n="foot2"></p>
+</div></div></footer>
+
+<script>
+// ===== Connected frontend: all portfolio maths come from the backend API =====
+const API_BASE = "";   // same origin as the server that serves this page
+
+const CLASS_META = {
+ us_equity:{ru:"Акции",en:"Equity",color:"#0e8f7e"},
+ international:{ru:"Международные",en:"International",color:"#4f6fd0"},
+ bond:{ru:"Облигации",en:"Bonds",color:"#8aa0ab"},
+ gold:{ru:"Золото",en:"Gold",color:"#d4af37"},
+ reit:{ru:"Недвижимость",en:"Real estate",color:"#c56a4e"},
+ cash:{ru:"Денежный рынок",en:"Cash",color:"#b9c2bf"}
+};
+const GOALS=[
+ {key:"preserve",ru:["Сохранить капитал","Минимум риска и просадок"],en:["Preserve capital","Minimum risk and drawdown"]},
+ {key:"balance",ru:["Сохранить и приумножить","Умеренный рост с контролем риска"],en:["Preserve and grow","Moderate growth with risk control"]},
+ {key:"growth",ru:["Активный рост","Максимум доходности, готов к риску"],en:["Active growth","Maximum return, risk-tolerant"]},
+ {key:"income",ru:["Доход","Регулярные выплаты: дивиденды и купоны"],en:["Income","Regular payouts: dividends & coupons"]}
+];
+const HOR=[{key:"short",ru:"до 3 лет",en:"under 3y"},{key:"mid",ru:"3–7 лет",en:"3–7y"},{key:"long",ru:"7+ лет",en:"7+y"}];
+const SECTORS=[
+ {key:"technology",ru:"AI и технологии",en:"AI & technology"},
+ {key:"healthcare",ru:"Здравоохранение",en:"Healthcare"},
+ {key:"financials",ru:"Финансы",en:"Financials"},
+ {key:"energy",ru:"Энергетика",en:"Energy"},
+ {key:"international",ru:"Международные",en:"International"},
+ {key:"reit",ru:"Недвижимость (REIT)",en:"Real estate (REIT)"}
+];
+const CAT=["SPY","QQQ","NVDA","MSFT","AAPL","AMD","TSLA","AVGO","UNH","LLY","JNJ","JPM","BAC","V","XOM","CVX","TSM","BABA","EEM","EFA","VNQ",
+ "SCHD","VYM","DVY","HDV","SPYD",
+ "GLD","AGG","LQD","HYG","TLT","SHY","MUB","BIL"];
+const CAT_SEC={SPY:"US",QQQ:"Tech",NVDA:"Tech",MSFT:"Tech",AAPL:"Tech",AMD:"Tech",TSLA:"Tech",AVGO:"Tech",UNH:"Health",LLY:"Health",JNJ:"Health",JPM:"Fin",BAC:"Fin",V:"Fin",XOM:"Energy",CVX:"Energy",TSM:"Intl",BABA:"Intl",EEM:"Intl",EFA:"Intl",VNQ:"REIT",
+ SCHD:"Div",VYM:"Div",DVY:"Div",HDV:"Div",SPYD:"Div",
+ GLD:"Gold",AGG:"Bonds",LQD:"Corp",HYG:"HY",TLT:"Bonds",SHY:"Short",MUB:"Muni",BIL:"Cash"};
+// approx annual income yield (for the "dividend only" filter + category labels)
+const YLD={SPY:.013,QQQ:.006,NVDA:.0003,MSFT:.008,AAPL:.005,AMD:0,TSLA:0,AVGO:.012,UNH:.015,LLY:.007,JNJ:.031,JPM:.023,BAC:.026,V:.007,XOM:.033,CVX:.041,TSM:.013,BABA:0,EEM:.026,EFA:.030,VNQ:.039,
+ SCHD:.035,VYM:.029,DVY:.036,HDV:.038,SPYD:.045,
+ GLD:0,AGG:.039,LQD:.047,HYG:.072,TLT:.042,SHY:.043,MUB:.035,BIL:.047};
+const DIV_MIN=0.02;
+// Hierarchical picker: collapsible groups with many markets & ETFs.
+// Curated catalog: [ticker, [ru_name, en_name], type, region]
+const CATALOG=[
+ ["SPY",["S&P 500 — 500 крупнейших США","S&P 500 — 500 largest US"],"broad","us"],["VOO",["S&P 500","S&P 500"],"broad","us"],["IVV",["S&P 500","S&P 500"],"broad","us"],["VTI",["Весь рынок США","US total market"],"broad","us"],["QQQ",["Nasdaq 100 — техи США","Nasdaq 100 — US tech"],"broad","us"],["QQQM",["Nasdaq 100","Nasdaq 100"],"broad","us"],["IWM",["Малые компании США","US small caps"],"broad","us"],["DIA",["Dow Jones 30","Dow Jones 30"],"broad","us"],["RSP",["S&P 500 равновзвешенный","S&P 500 equal weight"],"broad","us"],["VTV",["Крупные стоимостные США","US large value"],"broad","us"],["VUG",["Крупные растущие США","US large growth"],"broad","us"],["MDY",["Средние компании США","US mid caps"],"broad","us"],["VB",["Малые компании США","US small caps"],"broad","us"],
+ ["VXUS",["Весь мир без США","World ex-US"],"intl","world"],["ACWI",["Весь мир","All-world"],"intl","world"],["EFA",["Развитые рынки без США","Developed ex-US"],"intl","world"],["VEA",["Развитые рынки без США","Developed ex-US"],"intl","world"],["VWO",["Развивающиеся рынки","Emerging markets"],"intl","em"],["EEM",["Развивающиеся рынки","Emerging markets"],"intl","em"],["VGK",["Европа","Europe"],"intl","eu"],["EWG",["Германия","Germany"],"intl","eu"],["EWU",["Великобритания","United Kingdom"],"intl","eu"],["EWQ",["Франция","France"],"intl","eu"],["EWJ",["Япония","Japan"],"intl","asia"],["EWA",["Австралия","Australia"],"intl","asia"],["EWC",["Канада","Canada"],"intl","world"],["MCHI",["Китай","China"],"intl","asia"],["FXI",["Китай — крупные","China — large caps"],"intl","asia"],["KWEB",["Китай — интернет","China internet"],"intl","asia"],["INDA",["Индия","India"],"intl","asia"],["EWY",["Южная Корея","South Korea"],"intl","asia"],["EWT",["Тайвань","Taiwan"],"intl","asia"],["EWZ",["Бразилия","Brazil"],"intl","em"],["EWW",["Мексика","Mexico"],"intl","em"],
+ ["XLK",["Технологии США","US Technology"],"sector","us"],["XLV",["Здравоохранение США","US Health care"],"sector","us"],["XLF",["Финансы США","US Financials"],"sector","us"],["XLE",["Энергетика США","US Energy"],"sector","us"],["XLY",["Потребительский цикличный","Consumer discretionary"],"sector","us"],["XLP",["Потребительские товары","Consumer staples"],"sector","us"],["XLI",["Промышленность","Industrials"],"sector","us"],["XLU",["Коммунальные","Utilities"],"sector","us"],["XLB",["Материалы","Materials"],"sector","us"],["XLRE",["Недвижимость (сектор)","Real estate (sector)"],"sector","us"],["XLC",["Связь и медиа","Communications"],"sector","us"],["SMH",["Полупроводники","Semiconductors"],"sector","us"],["SOXX",["Полупроводники","Semiconductors"],"sector","us"],["IBB",["Биотехнологии","Biotech"],"sector","us"],["KRE",["Региональные банки","Regional banks"],"sector","us"],["XOP",["Добыча нефти и газа","Oil & gas E&P"],"sector","us"],
+ ["ARKK",["Инновации (ARK)","Innovation (ARK)"],"theme","us"],["BOTZ",["Роботы и ИИ","Robotics & AI"],"theme","world"],["SKYY",["Облачные технологии","Cloud computing"],"theme","us"],["HACK",["Кибербезопасность","Cybersecurity"],"theme","world"],["TAN",["Солнечная энергия","Solar energy"],"theme","world"],["ICLN",["Чистая энергия","Clean energy"],"theme","world"],["LIT",["Литий и батареи","Lithium & battery"],"theme","world"],["JETS",["Авиакомпании","Airlines"],"theme","us"],["XHB",["Жилищное строительство","Homebuilders"],"theme","us"],["GDX",["Золотодобытчики","Gold miners"],"theme","world"],
+ ["SCHD",["Качественные дивиденды США","US quality dividends"],"div","us"],["VYM",["Высокие дивиденды США","US high dividend"],"div","us"],["VIG",["Рост дивидендов США","US dividend growth"],"div","us"],["DGRO",["Рост дивидендов США","US dividend growth"],"div","us"],["NOBL",["Дивидендные аристократы","Dividend aristocrats"],"div","us"],["SDY",["Дивидендные аристократы","Dividend aristocrats"],"div","us"],["DVY",["Дивидендные США","US dividend"],"div","us"],["HDV",["Высокие дивиденды","High dividend"],"div","us"],["SPYD",["Высокие дивиденды S&P","S&P high dividend"],"div","us"],
+ ["AGG",["Агрегат облигаций США","US aggregate bonds"],"bond","us"],["BND",["Агрегат облигаций США","US aggregate bonds"],"bond","us"],["BNDX",["Международные облигации","International bonds"],"bond","world"],["GOVT",["Гособлигации США","US Treasuries"],"bond","us"],["SHY",["Короткие гособлигации 1-3г","Short Treasuries 1-3y"],"bond","us"],["IEF",["Средние гособлигации 7-10л","Treasuries 7-10y"],"bond","us"],["TLT",["Длинные гособлигации 20+","Long Treasuries 20y+"],"bond","us"],["LQD",["Корпоративные надёжные","Investment-grade corp"],"bond","us"],["VCIT",["Корпоративные средние","Corp intermediate"],"bond","us"],["VCSH",["Корпоративные короткие","Corp short-term"],"bond","us"],["HYG",["Высокодоходные (junk)","High-yield (junk)"],"bond","us"],["JNK",["Высокодоходные (junk)","High-yield (junk)"],"bond","us"],["TIP",["Защита от инфляции (TIPS)","Inflation-protected (TIPS)"],"bond","us"],["MUB",["Муниципальные США","US municipal"],"bond","us"],["EMB",["Облигации развив. рынков","EM bonds"],"bond","em"],["BIL",["Кэш 1-3 мес","Cash 1-3m"],"bond","us"],["SHV",["Кэш — гособлиг. <1г","Cash — T-bills <1y"],"bond","us"],
+ ["GLD",["Золото","Gold"],"comm","global"],["IAU",["Золото","Gold"],"comm","global"],["GLDM",["Золото","Gold"],"comm","global"],["SLV",["Серебро","Silver"],"comm","global"],["PPLT",["Платина","Platinum"],"comm","global"],["DBC",["Корзина сырья","Commodity basket"],"comm","global"],["PDBC",["Корзина сырья","Commodity basket"],"comm","global"],["USO",["Нефть","Oil"],"comm","global"],["UNG",["Природный газ","Natural gas"],"comm","global"],
+ ["VNQ",["Недвижимость США","US real estate"],"reit","us"],["SCHH",["Недвижимость США","US real estate"],"reit","us"],["IYR",["Недвижимость США","US real estate"],"reit","us"],["VNQI",["Недвижимость вне США","Real estate ex-US"],"reit","world"],["RWR",["Недвижимость США","US real estate"],"reit","us"],
+ ["AAPL",["Apple — техника","Apple — devices"],"stock","us"],["MSFT",["Microsoft — софт","Microsoft — software"],"stock","us"],["NVDA",["Nvidia — чипы/ИИ","Nvidia — chips/AI"],"stock","us"],["AMZN",["Amazon — ритейл/облако","Amazon — retail/cloud"],"stock","us"],["GOOGL",["Alphabet (Google)","Alphabet (Google)"],"stock","us"],["META",["Meta — соцсети","Meta — social"],"stock","us"],["TSLA",["Tesla — электромобили","Tesla — EVs"],"stock","us"],["AVGO",["Broadcom — чипы","Broadcom — chips"],"stock","us"],["ORCL",["Oracle — софт","Oracle — software"],"stock","us"],["CRM",["Salesforce — CRM","Salesforce — CRM"],"stock","us"],["AMD",["AMD — чипы","AMD — chips"],"stock","us"],["JPM",["JPMorgan — банк","JPMorgan — bank"],"stock","us"],["V",["Visa — платежи","Visa — payments"],"stock","us"],["MA",["Mastercard — платежи","Mastercard — payments"],"stock","us"],["BAC",["Bank of America","Bank of America"],"stock","us"],["UNH",["UnitedHealth — страховка","UnitedHealth — insurance"],"stock","us"],["JNJ",["Johnson & Johnson","Johnson & Johnson"],"stock","us"],["LLY",["Eli Lilly — фарма","Eli Lilly — pharma"],"stock","us"],["PG",["Procter & Gamble","Procter & Gamble"],"stock","us"],["KO",["Coca-Cola","Coca-Cola"],"stock","us"],["PEP",["PepsiCo","PepsiCo"],"stock","us"],["COST",["Costco — ритейл","Costco — retail"],"stock","us"],["HD",["Home Depot","Home Depot"],"stock","us"],["WMT",["Walmart — ритейл","Walmart — retail"],"stock","us"],["XOM",["Exxon — нефть","Exxon — oil"],"stock","us"],["CVX",["Chevron — нефть","Chevron — oil"],"stock","us"],["BABA",["Alibaba — Китай","Alibaba — China"],"stock","asia"],["TSM",["TSMC — чипы, Тайвань","TSMC — chips, Taiwan"],"stock","asia"]
+];
+const TYPE_LABEL={broad:["ETF · рынок","ETF · market"],intl:["ETF · регион","ETF · region"],sector:["ETF · сектор","ETF · sector"],theme:["ETF · тема","ETF · theme"],div:["ETF · дивиденды","ETF · dividend"],bond:["Облигации","Bonds"],comm:["Сырьё","Commodity"],reit:["Недвижимость","Real estate"],stock:["Акция","Stock"]};
+const REGION_LABEL={us:["США","US"],eu:["Европа","Europe"],asia:["Азия","Asia"],em:["Развив-ся","EM"],world:["Мир","World"],global:["Глобал","Global"]};
+const TYPE_FILTERS=[["all","Все","All"],["stock","Акции","Stocks"],["broad","ETF рынок","Market ETF"],["intl","Регионы","Regions"],["sector","Секторы","Sectors"],["theme","Темы","Themes"],["div","Дивидендные","Dividend"],["bond","Облигации","Bonds"],["comm","Сырьё","Commodities"],["reit","Недвижимость","Real estate"]];
+const REGION_FILTERS=[["all","Все","All"],["us","США","US"],["eu","Европа","Europe"],["asia","Азия","Asia"],["em","Развив-ся","EM"],["world","Мир","World"]];
+const RATE=90;
+
+const DICT={
+ brand:{ru:"ФОЛИО · прототип",en:"FOLIO · prototype"},
+ badge:{ru:"● На реальных данных",en:"● Live data"},
+ h1:{ru:"Соберём портфель под вашу цель",en:"Build a portfolio for your goal"},
+ sub:{ru:"Ответьте на несколько вопросов — приложение подберёт распределение с конкретными бумагами, само добавит золото и облигации для баланса и оценит риск классической моделью на реальной истории цен.",
+      en:"Answer a few questions — the app picks an allocation with specific securities, adds gold and bonds for balance, and estimates risk with a classical model on real price history."},
+ l_amount:{ru:"Сумма инвестиций",en:"Investment amount"},
+ l_goal:{ru:"Ваша цель",en:"Your goal"},
+ l_risk:{ru:"Терпимость к риску",en:"Risk tolerance"},
+ l_method:{ru:"Метод подбора весов",en:"Weighting method"},
+ r_profile:{ru:"Профиль:",en:"Profile:"},
+ r_caut:{ru:"Осторожно",en:"Cautious"},
+ r_aggr:{ru:"Агрессивно",en:"Aggressive"},
+ l_horizon:{ru:"Срок инвестирования",en:"Time horizon"},
+ l_sectors:{ru:"Что вам интересно",en:"What interests you"},
+ hint:{ru:"Выберите близкие сектора — остальное добавим для диверсификации. Можно ничего не выбирать: соберём широкий портфель.",
+      en:"Pick sectors close to you — we add the rest for diversification. You can select nothing: we'll build a broad portfolio."},
+ ev_h2:{ru:"Почему этому можно доверять",en:"Why you can trust this"},
+ ev_sub:{ru:"В основе — исследование на 253 активах за 2005–2024. Девять стратегий проверены честным бэктестом с учётом издержек. Вывод определил логику приложения: работает дисциплина, а не обещание «предсказать рынок».",
+      en:"Based on research across 253 assets, 2005–2024. Nine strategies tested with an honest backtest including costs. The conclusion shaped the app: discipline works, not a promise to “predict the market”."},
+ ev_s1n:{ru:"253",en:"253"}, ev_s1t:{ru:"актива в 5 классах, история с 2005 года",en:"assets in 5 classes, history since 2005"},
+ ev_s2n:{ru:"9",en:"9"}, ev_s2t:{ru:"стратегий сравнили честно, по годам и с издержками",en:"strategies compared honestly, by year and with costs"},
+ ev_s3n:{ru:"0,70",en:"0.70"}, ev_s3t:{ru:"коэф. Шарпа у простой диверсификации — выше всех ML-моделей",en:"Sharpe of simple diversification — above every ML model"},
+ ev_take:{ru:"Нейросети с декомпозицией (PatchTST, VMD, ICEEMDAN) <b>не превзошли простую диверсификацию и управление риском</b>. Поэтому приложение строит портфель на этом фундаменте, а не на «предсказании» котировок.",
+      en:"Neural nets with decomposition (PatchTST, VMD, ICEEMDAN) <b>did not beat simple diversification and risk management</b>. So the app builds on that foundation, not on “predicting” quotes."},
+ foot1:{ru:"<b>Как считается риск.</b> Волатильность, VaR и коэффициент Шарпа рассчитываются на <b>реальной истории цен</b>, скачанной для выбранных бумаг: ковариация оценивается методом Ледуа-Вольфа, σ портфеля = √(wᵀΣw). Ожидаемая доходность — историческая оценка (шумная), поэтому аллокацией управляет риск, а не прогноз. Курс ₽/$ условный (~90).",
+      en:"<b>How risk is computed.</b> Volatility, VaR and the Sharpe ratio are computed on <b>real price history</b> downloaded for the chosen securities: covariance is estimated with Ledoit-Wolf shrinkage, portfolio σ = √(wᵀΣw). Expected return is a (noisy) historical estimate, so risk — not a forecast — drives the allocation. The ₽/$ rate is nominal (~90)."},
+ foot2:{ru:"<b>Это прототип и не является инвестиционной рекомендацией.</b> Ожидаемые доходности — модельные оценки, а не прогноз. Исторические закономерности могут не повториться. Перед реальными инвестициями проконсультируйтесь с лицензированным специалистом.",
+      en:"<b>This is a prototype and not investment advice.</b> Expected returns are model estimates, not a forecast. Historical patterns may not repeat. Consult a licensed professional before investing."},
+ res_head:{ru:"Ваш портфель",en:"Your portfolio"},
+ profileWord:{ru:"профиль",en:"profile"},
+ t_ret:{ru:["Доходность / год","историческая оценка модели"],en:["Return / year","model historical estimate"]},
+ t_vol:{ru:["Волатильность","насколько колеблется стоимость — мера риска"],en:["Volatility","how much value fluctuates — a measure of risk"]},
+ t_var:{ru:["VaR 95% за год","с вероятностью 95% убыток за год не больше этого"],en:["VaR 95% / year","with 95% probability the yearly loss is no more than this"]},
+ t_sharpe:{ru:["Доход к риску","коэф. Шарпа: доход на единицу риска. Ориентир: <0 слабо, 0–1 средне, >1 хорошо"],en:["Return vs risk","Sharpe ratio: return per unit of risk. Guide: <0 weak, 0–1 fair, >1 good"]},
+ t_yield:{ru:["Доход выплат / год","дивиденды и купоны — живые деньги"],en:["Income yield / year","dividends & coupons — cash in hand"]},
+ divlab:{ru:"Эффект диверсификации",en:"Diversification effect"},
+ divval:{ru:"снижения риска",en:"risk reduction"},
+ note:{ru:"Риск рассчитан на реальной истории цен (ковариация Ледуа-Вольфа). Доходность — историческая оценка.",
+      en:"Risk computed on real price history (Ledoit-Wolf covariance). Return is a historical estimate."},
+ risks:{ru:["Осторожный","Умеренный","Агрессивный"],en:["Cautious","Moderate","Aggressive"]},
+ l_mode:{ru:"Режим",en:"Mode"},
+ mode_guided:{ru:"Простой",en:"Guided"},
+ mode_pro:{ru:"Профи",en:"Pro"},
+ mode_ready:{ru:"Наборы",en:"Ready-made"},
+ l_presets:{ru:"Готовый набор",en:"Ready-made portfolio"},
+ presets_hint:{ru:"Нажмите набор — соберём готовый сбалансированный портфель с проверенными долями. Сумму и валюту можно менять.",en:"Pick a set — we build a ready balanced portfolio with proven weights. Amount and currency still apply."},
+ ready_empty:{ru:"Выберите готовый набор выше, чтобы собрать портфель в один клик.",en:"Pick a ready-made set above to build a portfolio in one click."},
+ l_catalog:{ru:"Выберите бумаги",en:"Pick securities"},
+ pro_search:{ru:"Поиск бумаги…",en:"Search a security…"},
+ div_only:{ru:"Только дивидендные (от 2%)",en:"Dividend payers only (2%+)"},
+ bond_by_type:{ru:"Облигации по типу",en:"Bonds by type"},
+ f_type:{ru:"Тип",en:"Type"},
+ f_region:{ru:"Регион",en:"Region"},
+ pro_hint:{ru:"Нажмите на бумаги, чтобы добавить. Приложение посчитает риск на реальных данных и само добавит защитные активы.",
+      en:"Tap securities to add. The app computes risk on real data and adds defensive assets for you."},
+ pro_empty:{ru:"Добавьте хотя бы одну бумагу, чтобы собрать портфель.",en:"Add at least one security to build a portfolio."},
+ loading:{ru:"Считаю на реальных данных…",en:"Computing on live data…"},
+ err_title:{ru:"Не удалось получить данные",en:"Couldn't reach the backend"},
+ err_body:{ru:"Проверьте, что сервер запущен (uvicorn) и открыт именно этот адрес, а не файл. Первый запрос по тикеру требует интернета.",
+      en:"Make sure the server is running (uvicorn) and you opened this address, not the file. The first request for a ticker needs internet."}
+};
+const NOTE_T={
+ concentration:(d,l)=>l==="ru"?`<b>Высокая концентрация:</b> ${d.name} — ${(d.pct*100).toFixed(0)}% портфеля. Это повышает риск, рассмотрите более равномерное распределение.`:`<b>High concentration:</b> ${d.name} is ${(d.pct*100).toFixed(0)}% of the portfolio. This raises risk — consider a more even allocation.`,
+ one_sector:(d,l)=>l==="ru"?`<b>Все ваши бумаги — один сектор (${d.sector}).</b> Они падают вместе — добавьте бумаги из других секторов.`:`<b>All your picks are one sector (${d.sector}).</b> They fall together — add securities from other sectors.`,
+ added_balance:(d,l)=>l==="ru"?`Для баланса в портфеле <b>золото ${(d.gold*100).toFixed(0)}%</b> и <b>облигации ${(d.bond*100).toFixed(0)}%</b> — классические диверсификаторы, которые держат портфель в кризис.`:`For balance the portfolio holds <b>gold ${(d.gold*100).toFixed(0)}%</b> and <b>bonds ${(d.bond*100).toFixed(0)}%</b> — classic diversifiers that hold up in a crisis.`,
+ tip_gold:(d,l)=>l==="ru"?`Совет: добавьте <b>золото (GLD)</b> — оно слабо связано с акциями и снизит общий риск.`:`Tip: add <b>gold (GLD)</b> — weakly linked to stocks, it lowers overall risk.`,
+ tip_bond:(d,l)=>l==="ru"?`Совет: добавьте <b>облигации (AGG или TLT)</b> для защиты в просадку.`:`Tip: add <b>bonds (AGG or TLT)</b> to cushion drawdowns.`
+};
+
+const METHODS=[
+ {key:"rule",ru:["Стандартный","Готовое распределение под вашу цель — подходит большинству. Остальные методы — для продвинутых."],en:["Standard","A ready allocation for your goal — fits most people. The others are for advanced users."]},
+ {key:"max_sharpe",ru:["Больше дохода","Макс. Шарп: максимум дохода на тот же риск. Может быть неравномерным."],en:["More return","Max Sharpe: most return for the same risk. Can be uneven."]},
+ {key:"min_vol",ru:["Меньше колебаний","Мин. риск: собирает портфель с наименьшими колебаниями стоимости."],en:["Calmer ride","Min Vol: the portfolio that fluctuates the least."]},
+ {key:"risk_parity",ru:["Баланс риска","Risk Parity: каждый актив вносит равный вклад в риск (подход «All Weather»)."],en:["Balanced risk","Risk Parity: every asset adds equal risk (All-Weather style)."]},
+ {key:"black_litterman",ru:["Рынок + импульс","Black-Litterman: рыночное равновесие с умеренным уклоном в растущие бумаги (momentum)."],en:["Market + momentum","Black-Litterman: market equilibrium tilted mildly toward rising assets."]}
+];
+const PRESETS_UI=[
+ {key:"all_weather",ru:["Всепогодный","Устойчив в любой фазе рынка: акции + длинные и средние облигации + золото + сырьё. Меньше просадка в кризис."],en:["All-Weather","Steady in any market: stocks + long & intermediate bonds + gold + commodities. Smaller drawdowns in a crisis."]},
+ {key:"three_fund",ru:["Три фонда","Классика Bogleheads: рынок акций США + международные акции + облигации. Просто, широко, дёшево."],en:["Three-Fund","Bogleheads classic: US stocks + international stocks + bonds. Simple, broad, cheap."]},
+ {key:"dividend",ru:["Дивидендный доход","Упор на регулярные выплаты: дивидендные ETF + недвижимость (REIT) + облигации."],en:["Dividend income","Focus on regular payouts: dividend ETFs + real estate (REIT) + bonds."]}
+];
+const HELP={
+ ret:{ru:"Грубая оценка средней доходности в год по прошлой истории. Это не обещание — прошлое не гарантирует будущее.",en:"A rough estimate of average yearly return from past history. Not a promise — the past doesn't guarantee the future."},
+ yield:{ru:"Сколько «живых денег» портфель приносит в год дивидендами и купонами, без продажи бумаг.",en:"How much cash the portfolio pays out per year as dividends and coupons, without selling anything."},
+ vol:{ru:"Насколько сильно скачет стоимость портфеля. Чем больше — тем сильнее качает вверх и вниз.",en:"How much the portfolio's value swings. Higher means bigger ups and downs."},
+ var:{ru:"С вероятностью 95% убыток за год не превысит эту величину. Грубая граница «плохого, но не катастрофического» года.",en:"With 95% probability the yearly loss won't exceed this. A rough edge of a 'bad but not catastrophic' year."},
+ sharpe:{ru:"Сколько дохода вы получаете на каждую единицу риска. Выше — эффективнее. Ниже 0 — риск не окупается.",en:"How much return you get per unit of risk. Higher is more efficient. Below 0 — the risk isn't paying off."}
+};
+let state={amount:10000, cur:"usd", lang:"ru", mode:"guided", goal:1, risk:50, hor:1, sectors:[], picks:[], search:"", divOnly:false, method:"rule", fType:"all", fRegion:"all", fractional:false, exclude:[], preset:null};
+let lastResult=null;
+const L=()=>state.lang;
+const fmt=n=>Math.round(n).toLocaleString(L()==="en"?"en-US":"ru-RU");
+const pct=(n,s=1)=>(n>0?"+":"")+n.toFixed(s)+"%";
+const money=n=>state.cur==="usd"?"$"+fmt(n):fmt(n)+" ₽";
+const riskLbl=()=>DICT.risks[L()][state.risk<34?0:state.risk<67?1:2];
+
+async function callApi(){
+ const common={amount:state.amount, currency:state.cur, risk:state.risk, method:state.method, exclude:state.exclude};
+ let path, body;
+ if(state.mode==="ready"){ path="/portfolio/preset"; body={name:state.preset, amount:state.amount, currency:state.cur}; }
+ else if(state.mode==="guided"){ path="/portfolio/guided"; body={...common, goal:GOALS[state.goal].key, horizon:HOR[state.hor].key, sectors:state.sectors}; }
+ else { path="/portfolio/custom"; body={...common, tickers:state.picks}; }
+ const res=await fetch(API_BASE+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+ if(!res.ok) throw new Error("HTTP "+res.status);
+ return res.json();
+}
+
+let reqId=0;
+async function render(){
+ const el=document.getElementById("result"), lang=L(), T=k=>DICT[k][lang];
+ document.getElementById("risklbl").textContent=riskLbl();
+ if(state.mode==="pro" && state.picks.length===0){
+   el.innerHTML=`<div class="res-head"><h3>${T("res_head")}</h3></div><p style="color:var(--muted);margin-top:14px">${T("pro_empty")}</p>`; return;
+ }
+ if(state.mode==="ready" && !state.preset){
+   el.innerHTML=`<div class="res-head"><h3>${T("res_head")}</h3></div><p style="color:var(--muted);margin-top:14px">${T("ready_empty")}</p>`; return;
+ }
+ const my=++reqId;
+ el.style.opacity="0.55";
+ try{
+   const d=await callApi();
+   if(my!==reqId) return;              // a newer request superseded this one
+   el.style.opacity="1";
+   renderResult(d);
+ }catch(e){
+   if(my!==reqId) return;
+   el.style.opacity="1";
+   el.innerHTML=`<div class="res-head"><h3>${T("res_head")}</h3></div>
+     <div class="insight warn" style="margin-top:14px"><p><b>${T("err_title")}.</b> ${T("err_body")}</p></div>`;
+ }
+}
+
+function renderResult(d){
+ lastResult=d;
+ const lang=L(), ru=lang==="ru", T=k=>DICT[k][lang], amt=state.amount, m=d.metrics;
+ const frac=state.fractional;
+ const rows=d.holdings.filter(h=>h.weight>0.004).map(h=>({...h, wt:h.weight*100,
+   meta:CLASS_META[h.asset_class]||CLASS_META.us_equity}));
+ const shStr=r=>{ if(!(r.price>0)) return ""; const n=frac?(r.amount/r.price).toFixed(2):r.shares;
+   return ` · ${n} ${ru?"шт":"sh"} × ${money(r.price)}`; };
+ let acc=0;const stops=rows.map(r=>{const s=`${r.meta.color} ${acc.toFixed(2)}% ${(acc+r.wt).toFixed(2)}%`;acc+=r.wt;return s;});
+ const tiles=[
+  [T("t_ret")[0],pct(m.expected_return*100),T("t_ret")[1],"ret"],
+  [T("t_yield")[0],((m.income_yield||0)*100).toFixed(1)+"%",T("t_yield")[1],"yield"],
+  [T("t_vol")[0],(m.volatility*100).toFixed(1)+"%",T("t_vol")[1],"vol"],
+  [T("t_var")[0],"−"+(m.var_95*100).toFixed(1)+"%",T("t_var")[1],"var"],
+  [T("t_sharpe")[0],m.sharpe.toFixed(2),T("t_sharpe")[1],"sharpe"]
+ ];
+ let warn=false, ins=[];
+ (d.notes||[]).forEach(n=>{ if(n.type==="warning") warn=true; const f=NOTE_T[n.code]; if(f) ins.push("<p>"+f(n.data||{},lang)+"</p>"); else if(n.text) ins.push("<p>"+n.text+"</p>"); });
+ ins.push(ru
+   ?`<p>Стресс-сценарий (редкий тяжёлый год): возможное падение примерно до <b>−${(m.stress_99*100).toFixed(0)}%</b> (−${money(m.stress_99*amt)}).</p>`
+   :`<p>Stress scenario (a rare bad year): a possible drop of about <b>−${(m.stress_99*100).toFixed(0)}%</b> (−${money(m.stress_99*amt)}).</p>`);
+ if(d.missing && d.missing.length) ins.push(ru?`<p style="color:var(--muted)">Не удалось загрузить: ${d.missing.join(", ")}.</p>`:`<p style="color:var(--muted)">Could not load: ${d.missing.join(", ")}.</p>`);
+
+ const mlab=(METHODS.find(x=>x.key===state.method)||METHODS[0])[lang][0];
+ const mtag=state.method==="rule"?"":` · ${mlab}`;
+ const presetName=((PRESETS_UI.find(p=>p.key===state.preset)||{})[lang]||[])[0]||"";
+ const lvl=state.mode==="ready"
+   ? `${presetName} · ${ru?"готовый набор":"ready-made"}`
+   : state.mode==="guided"
+   ? `${riskLbl()} ${DICT.profileWord[lang]} · ${GOALS[state.goal][lang][0]} · ${HOR[state.hor][lang]}${mtag}`
+   : `${riskLbl()} ${DICT.profileWord[lang]} · ${state.picks.length} ${ru?"бумаг":"picks"}${mtag}`;
+ const defSet=["bond","gold","cash"];
+ let defp=0; rows.forEach(r=>{ if(defSet.includes(r.asset_class)) defp+=r.wt; });
+ const grow=Math.max(0,100-defp);
+ const buildline=ru
+   ?`<b>${Math.round(grow)}% рост</b> · <b>${Math.round(defp)}% защита</b> — облигации, золото, кэш`
+   :`<b>${Math.round(grow)}% growth</b> · <b>${Math.round(defp)}% defensive</b> — bonds, gold, cash`;
+ const div=(m.diversification_benefit*100);
+ const posW=ru?(state.mode==="pro"?"позиций":"классов"):(state.mode==="pro"?"positions":"classes");
+ document.getElementById("result").innerHTML=`
+  <div class="res-head"><h3>${T("res_head")}</h3><div class="lvl">${lvl}</div></div>
+  <div class="tiles">${tiles.map(t=>`<div class="tile"><button class="q" data-h="${t[3]}" aria-label="?">?</button><div class="k">${t[0]}</div><div class="v">${t[1]}</div><div class="d">${t[2]}</div><div class="bubble">${HELP[t[3]][lang]}</div></div>`).join("")}</div>
+  <div class="split">
+    <div class="donut" style="background:conic-gradient(${stops.join(",")})"><div class="mid"><b>${money(amt)}</b><small>${rows.length} ${posW}</small></div></div>
+    <div class="legend">${rows.map(r=>`<div class="legrow"><span class="sw" style="background:${r.meta.color}"></span><span class="nm"><b>${r.ticker}</b><span class="tk">${r.meta[lang]}${(r.yield_pct>0.005)?` · ${ru?"доход":"yld"} ${(r.yield_pct*100).toFixed(1)}%`:""}${shStr(r)}</span></span><span class="pc">${r.wt.toFixed(0)}%</span><span class="amt">${money(r.amount)}</span><button class="rmx" data-rm="${r.ticker}" title="${ru?"Убрать":"Remove"}" aria-label="${ru?"Убрать":"Remove"}">×</button></div>`).join("")}</div>
+  </div>
+  <div class="buylist">
+    <label class="fractog"><input type="checkbox" id="fractog" ${frac?"checked":""}><span>${ru?"Дробные акции":"Fractional shares"}</span></label>
+    <span class="lo">${(()=>{const comm=d.total_commission||0,left=d.leftover_cash||0,sv=Math.max(0,amt-left-comm);return frac?(ru?`В бумагах <b>${money(amt-comm)}</b> · комиссии IBKR <b>~${money(comm)}</b>`:`In securities <b>${money(amt-comm)}</b> · IBKR fees <b>~${money(comm)}</b>`):(ru?`Акции <b>${money(sv)}</b> · комиссии IBKR <b>${money(comm)}</b> · остаток <b>${money(left)}</b>`:`Shares <b>${money(sv)}</b> · IBKR fees <b>${money(comm)}</b> · cash <b>${money(left)}</b>`);})()}</span>
+  </div>
+  <div class="pricenote">${(()=>{const p=(d.as_of||"").split("-"),dt=p.length===3?(ru?`${p[2]}.${p[1]}.${p[0]}`:d.as_of):d.as_of;return ru?`Цены — на конец торгового дня (обновлено ${dt}). Итоговая цена покупки у брокера может немного отличаться.`:`Prices are end-of-day (updated ${dt}). Your broker's execution price may differ slightly.`;})()}</div>
+  <div class="buildline">${ru?"Как собран: ":"Composition: "}${buildline}</div>
+  ${(()=>{const r=m.expected_return,hy=state.mode==="ready"?10:([3,5,10][state.hor]||5),perY=amt*r,fut=amt*Math.pow(1+r,hy),gain=fut-amt,sm=n=>(n>=0?"+":"−")+money(Math.abs(n));return `<div class="moneyproj">
+    <div class="mp-title">${ru?"Доход в деньгах — ориентир":"Return in money — estimate"}</div>
+    <div class="mp-row">${ru?`≈ <b>${sm(perY)}</b> в год при доходности <b>${(r*100).toFixed(1)}%</b> с ${money(amt)}`:`≈ <b>${sm(perY)}</b> per year at <b>${(r*100).toFixed(1)}%</b> on ${money(amt)}`}</div>
+    <div class="mp-row">${ru?`За ${hy} ${hy>=5?"лет":"года"} ≈ <b>${money(fut)}</b> (прибыль <b>${sm(gain)}</b>)`:`In ${hy}y ≈ <b>${money(fut)}</b> (gain <b>${sm(gain)}</b>)`}</div>
+    <div class="mp-note">${ru?"Оценка по исторической доходности при реинвестировании, не гарантия. Рынок колеблется — в отдельный год возможна просадка (см. стресс-сценарий выше).":"Based on historical return with reinvestment — not a guarantee. Markets fluctuate; a single year can fall (see the stress scenario above)."}</div>
+  </div>`;})()}
+  <div class="divbar"><div class="top"><span>${T("divlab")}</span><span>${div.toFixed(0)}% ${T("divval")}</span></div>
+    <div class="track"><div class="fill" style="width:${Math.min(100,div/40*100)}%"></div></div></div>
+  <div class="insight ${warn?'warn':''}">${ins.join("")}</div>
+  <p class="note">${T("note")}</p>
+  <div class="topup" id="topup">
+    <div class="tu-head">${ru?"Пополнение портфеля":"Top up the portfolio"}</div>
+    <div class="tu-row">
+      <input type="number" id="tuAmt" min="1" step="100" placeholder="${(ru?"сумма пополнения, ":"amount, ")+(state.cur==="usd"?"$":"₽")}">
+      <button id="tuBtn">${ru?"Рассчитать докупку":"Calculate"}</button>
+    </div>
+    <div class="tu-out" id="tuOut"><p style="color:var(--muted);font-size:13px;margin:8px 0 0">${ru?"Новые деньги распределятся по текущим долям, поверх уже купленных бумаг — существующие позиции не трогаются.":"New money is spread across the current weights, on top of what you already hold — existing positions are untouched."}</p></div>
+  </div>`;
+ const rel=document.getElementById("result");
+ const ft=document.getElementById("fractog");
+ if(ft) ft.addEventListener("change",e=>{state.fractional=e.target.checked;renderResult(lastResult);});
+ rel.querySelectorAll(".rmx").forEach(b=>b.addEventListener("click",e=>{
+   e.stopPropagation();
+   const t=b.dataset.rm;
+   const left=d.holdings.filter(h=>h.weight>0.004).length;
+   if(left<=1){ alert(ru?"Нельзя убрать последнюю бумагу.":"Can't remove the last security."); return; }
+   if(!state.exclude.includes(t)) state.exclude.push(t);
+   const k=state.picks.indexOf(t); if(k>=0) state.picks.splice(k,1);
+   refreshPressed(); render();
+ }));
+ const tb=document.getElementById("tuBtn");
+ if(tb) tb.addEventListener("click",doTopUp);
+ const ta=document.getElementById("tuAmt");
+ if(ta) ta.addEventListener("keydown",e=>{if(e.key==="Enter")doTopUp();});
+ rel.querySelectorAll(".tile .q").forEach(b=>b.addEventListener("click",e=>{
+   e.stopPropagation();const tile=b.parentElement;const wasOpen=tile.classList.contains("open");
+   rel.querySelectorAll(".tile.open").forEach(t=>t.classList.remove("open"));
+   if(!wasOpen)tile.classList.add("open");}));
+}
+document.addEventListener("click",()=>document.querySelectorAll(".tile.open").forEach(t=>t.classList.remove("open")));
+
+// ---- top-up: allocate a fresh contribution over the current weights ----
+async function doTopUp(){
+ const ru=L()==="ru", out=document.getElementById("tuOut");
+ const amt=parseFloat((document.getElementById("tuAmt")||{}).value);
+ if(!lastResult || !(amt>0)){ out.innerHTML=`<p style="color:var(--muted);font-size:13px;margin:8px 0 0">${ru?"Введите сумму пополнения.":"Enter a top-up amount."}</p>`; return; }
+ const weights={}; lastResult.holdings.forEach(h=>{ if(h.weight>0) weights[h.ticker]=h.weight; });
+ out.innerHTML=`<p style="color:var(--muted);font-size:13px;margin:8px 0 0">${ru?"Считаю…":"Calculating…"}</p>`;
+ try{
+   const res=await fetch(API_BASE+"/portfolio/topup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({weights,amount:amt,currency:state.cur})});
+   if(!res.ok) throw new Error("HTTP "+res.status);
+   renderTopUp(await res.json());
+ }catch(e){ out.innerHTML=`<p style="color:var(--muted);font-size:13px;margin:8px 0 0">${ru?"Не удалось рассчитать докупку.":"Could not calculate the top-up."}</p>`; }
+}
+function renderTopUp(d){
+ const ru=L()==="ru", out=document.getElementById("tuOut");
+ const lines=(d.lines||[]).map(r=>`<div class="tu-line"><span><b>${r.ticker}</b> ${r.label||""}</span><span>${r.shares} ${ru?"шт":"sh"} × ${money(r.price)}</span></div>`).join("");
+ const sum=ru
+   ?`Докупка: <b>${money(d.invested||0)}</b> в бумагах · комиссии IBKR <b>${money(d.total_commission||0)}</b> · остаток <b>${money(d.leftover_cash||0)}</b>`
+   :`Top-up: <b>${money(d.invested||0)}</b> in securities · IBKR fees <b>${money(d.total_commission||0)}</b> · cash <b>${money(d.leftover_cash||0)}</b>`;
+ out.innerHTML=(lines?`<div class="tu-lines">${lines}</div>`:`<p style="color:var(--muted);font-size:13px;margin:8px 0">${ru?"Суммы не хватило на целую акцию.":"Not enough for a whole share."}</p>`)+`<div class="tu-sum">${sum}</div>`;
+}
+
+// ---- debounce for continuous inputs (slider, typing) ----
+let timer;
+function scheduleRender(){ clearTimeout(timer); timer=setTimeout(render, 350); }
+
+// ---- static i18n ----
+function applyStatic(){
+ document.querySelectorAll("[data-i18n]").forEach(el=>{el.innerHTML=DICT[el.dataset.i18n][L()];});
+ document.querySelectorAll("[data-i18n-ph]").forEach(el=>{el.placeholder=DICT[el.dataset.i18nPh][L()];});
+ document.documentElement.lang=L();
+}
+function showMode(){
+ const m=state.mode;
+ document.querySelectorAll(".m-guided").forEach(e=>e.style.display=m==="guided"?"":"none");
+ document.querySelectorAll(".m-pro").forEach(e=>e.style.display=m==="pro"?"":"none");
+ document.querySelectorAll(".m-ready").forEach(e=>e.style.display=m==="ready"?"":"none");
+ document.querySelectorAll(".m-choose").forEach(e=>e.style.display=m==="ready"?"none":"");
+}
+function buildGoals(){const el=document.getElementById("goals");el.innerHTML="";
+ GOALS.forEach((g,i)=>{const b=document.createElement("button");b.className="opt";b.setAttribute("aria-pressed",i===state.goal);
+  b.innerHTML=`<b>${g[L()][0]}</b><small>${g[L()][1]}</small>`;
+  b.onclick=()=>{state.goal=i;state.exclude=[];[...el.children].forEach((x,j)=>x.setAttribute("aria-pressed",j===i));render();};
+  el.appendChild(b);});}
+function buildHorizon(){const el=document.getElementById("horizon");el.innerHTML="";
+ HOR.forEach((h,i)=>{const b=document.createElement("button");b.textContent=h[L()];b.setAttribute("aria-pressed",i===state.hor);
+  b.onclick=()=>{state.hor=i;[...el.children].forEach((x,j)=>x.setAttribute("aria-pressed",j===i));render();};
+  el.appendChild(b);});}
+function buildSectors(){const el=document.getElementById("sectors");el.innerHTML="";
+ SECTORS.forEach(s=>{const b=document.createElement("button");b.className="chip";b.textContent=s[L()];b.setAttribute("aria-pressed",state.sectors.includes(s.key));
+  b.onclick=()=>{const k=state.sectors.indexOf(s.key);if(k>=0)state.sectors.splice(k,1);else state.sectors.push(s.key);
+   b.setAttribute("aria-pressed",state.sectors.includes(s.key));render();};
+  el.appendChild(b);});}
+function togglePick(sym){const k=state.picks.indexOf(sym);if(k>=0)state.picks.splice(k,1);else state.picks.push(sym);const e=state.exclude.indexOf(sym);if(e>=0)state.exclude.splice(e,1);refreshPressed();render();}
+function refreshPressed(){document.querySelectorAll("[data-sym]").forEach(b=>b.setAttribute("aria-pressed",state.picks.includes(b.dataset.sym)));}
+function buildMethods(){const el=document.getElementById("methods");if(!el)return;el.innerHTML="";
+ METHODS.forEach(mth=>{const b=document.createElement("button");b.textContent=mth[L()][0];b.setAttribute("aria-pressed",mth.key===state.method);
+  b.onclick=()=>{state.method=mth.key;[...el.children].forEach((x,i)=>x.setAttribute("aria-pressed",METHODS[i].key===state.method));updMethodHint();render();};
+  el.appendChild(b);});
+ updMethodHint();}
+function updMethodHint(){const h=document.getElementById("methodhint");if(!h)return;const m=METHODS.find(x=>x.key===state.method)||METHODS[0];h.textContent=m[L()][1];}
+function buildPresets(){const el=document.getElementById("presets");if(!el)return;el.innerHTML="";
+ PRESETS_UI.forEach(p=>{const b=document.createElement("button");b.className="preset";b.dataset.pk=p.key;
+  b.setAttribute("aria-pressed",state.preset===p.key);
+  b.innerHTML=`<span class="pt">${p[L()][0]}</span><span class="pd">${p[L()][1]}</span>`;
+  b.onclick=()=>{state.preset=p.key;[...el.children].forEach(x=>x.setAttribute("aria-pressed",x.dataset.pk===p.key));render();};
+  el.appendChild(b);});}
+function tkChip(sym,tag){
+ const b=document.createElement("button");b.className="tkchip";b.dataset.sym=sym;b.setAttribute("aria-pressed",state.picks.includes(sym));
+ b.innerHTML=`${sym} <small>${tag||""}</small>`;
+ b.onclick=()=>togglePick(sym);
+ return b;}
+function catMsg(txt){return `<div style="padding:6px 2px;color:#8a8f98;font-size:13px">${txt}</div>`;}
+function catRow(t,n,ty,rg){
+ const li=L()==="ru"?0:1;
+ const b=document.createElement("button");b.className="catrow";b.dataset.sym=t;b.setAttribute("aria-pressed",state.picks.includes(t));
+ const tag=(TYPE_LABEL[ty]?TYPE_LABEL[ty][li]:"")+(rg&&REGION_LABEL[rg]?" · "+REGION_LABEL[rg][li]:"");
+ b.innerHTML=`<span class="ct">${t}</span><span class="cn">${n}</span><span class="cg">${tag}</span>`;
+ b.onclick=()=>togglePick(t);
+ return b;}
+function buildFilters(){
+ [["typefilter",TYPE_FILTERS,"fType"],["regionfilter",REGION_FILTERS,"fRegion"]].forEach(([id,list,key])=>{
+  const el=document.getElementById(id);if(!el)return;el.innerHTML="";
+  list.forEach(([k,ru,en])=>{const b=document.createElement("button");b.className="fchip";b.textContent=L()==="ru"?ru:en;
+   b.setAttribute("aria-pressed",state[key]===k);
+   b.onclick=()=>{state[key]=k;[...el.children].forEach((x,i)=>x.setAttribute("aria-pressed",list[i][0]===k));buildCatalog();};
+   el.appendChild(b);});
+ });}
+let searchTimer;
+function buildCatalog(){const el=document.getElementById("catalog");
+ const q=state.search.trim();
+ if(!q){ el.innerHTML="";
+  const rows=CATALOG.filter(([t,n,ty,rg])=>
+    (state.fType==="all"||ty===state.fType) &&
+    (state.fRegion==="all"||rg===state.fRegion) &&
+    (!state.divOnly||(YLD[t]||0)>=DIV_MIN));
+  if(!rows.length){ el.innerHTML=catMsg(L()==="ru"?"Нет бумаг под фильтр":"No matches for filter"); return; }
+  const li0=L()==="ru"?0:1;
+  rows.forEach(([t,n,ty,rg])=>{CAT_SEC[t]=TYPE_LABEL[ty]?TYPE_LABEL[ty][li0]:"";el.appendChild(catRow(t,n[li0],ty,rg));});
+  return; }
+ clearTimeout(searchTimer);
+ el.innerHTML=catMsg(L()==="ru"?"Поиск…":"Searching…");
+ searchTimer=setTimeout(async()=>{
+  try{
+   const res=await fetch(API_BASE+"/securities/search?q="+encodeURIComponent(q)+"&limit=24");
+   let rows=await res.json();
+   if(state.divOnly) rows=rows.filter(r=>(r.yield_pct||0)>=DIV_MIN);
+   el.innerHTML="";
+   if(!rows||!rows.length){ el.innerHTML=catMsg(L()==="ru"?"Ничего не найдено":"Nothing found"); return; }
+   rows.forEach(r=>{ CAT_SEC[r.ticker]=r.sector||CAT_SEC[r.ticker]||""; if(r.yield_pct!=null)YLD[r.ticker]=r.yield_pct;
+    const b=document.createElement("button");b.className="catrow";b.dataset.sym=r.ticker;b.setAttribute("aria-pressed",state.picks.includes(r.ticker));
+    b.innerHTML=`<span class="ct">${r.ticker}</span><span class="cn">${r.name||r.ticker}</span><span class="cg">${r.sector||""}</span>`;
+    b.onclick=()=>togglePick(r.ticker);el.appendChild(b); });
+  }catch(e){ el.innerHTML=catMsg(L()==="ru"?"Ошибка поиска":"Search error"); }
+ },300);}
+
+const amtEl=document.getElementById("amt");
+amtEl.addEventListener("input",()=>{const r=amtEl.value.replace(/\D/g,"");state.amount=parseInt(r||"0",10)||0;amtEl.value=r?fmt(state.amount):"";scheduleRender();});
+document.getElementById("cur").addEventListener("click",e=>{const btn=e.target.closest("button");if(!btn)return;const c=btn.dataset.c;if(c===state.cur)return;
+ state.amount=Math.round(c==="rub"?state.amount*RATE:state.amount/RATE); state.cur=c;
+ [...document.querySelectorAll("#cur button")].forEach(b=>b.setAttribute("aria-pressed",b.dataset.c===c));
+ document.getElementById("csym").textContent=state.cur==="usd"?"$":"₽"; amtEl.value=fmt(state.amount); render();});
+document.getElementById("risk").addEventListener("input",e=>{state.risk=+e.target.value;document.getElementById("risklbl").textContent=riskLbl();scheduleRender();});
+document.getElementById("mode").addEventListener("click",e=>{const btn=e.target.closest("button");if(!btn)return;const mo=btn.dataset.m;if(mo===state.mode)return;
+ state.mode=mo;state.exclude=[];[...document.querySelectorAll("#mode button")].forEach(b=>b.setAttribute("aria-pressed",b.dataset.m===mo));showMode();render();});
+document.getElementById("search").addEventListener("input",e=>{state.search=e.target.value;buildCatalog();});
+document.getElementById("lang").addEventListener("click",e=>{const btn=e.target.closest("button");if(!btn)return;const l=btn.dataset.l;if(l===state.lang)return;
+ state.lang=l;[...document.querySelectorAll("#lang button")].forEach(b=>b.setAttribute("aria-pressed",b.dataset.l===l));
+ applyStatic();buildGoals();buildHorizon();buildSectors();buildMethods();buildPresets();buildFilters();buildCatalog();amtEl.value=fmt(state.amount);render();});
+document.getElementById("divonly").addEventListener("change",e=>{state.divOnly=e.target.checked;buildCatalog();});
+document.getElementById("theme").onclick=()=>{const r=document.documentElement;const dark=getComputedStyle(r).getPropertyValue("color-scheme").includes("dark");
+ const c=r.getAttribute("data-theme");r.setAttribute("data-theme",c==="dark"?"light":c==="light"?"dark":(dark?"light":"dark"));};
+
+applyStatic();buildGoals();buildHorizon();buildSectors();buildMethods();buildPresets();buildFilters();buildCatalog();showMode();render();
+
+</script>
+</body>
+</html>

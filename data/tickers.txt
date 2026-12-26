@@ -1,0 +1,85 @@
+# Universe to pre-load into the price store (one ticker per line, # = comment).
+# This is the LEAN starter list (~55 symbols) so the first load finishes in a
+# few minutes on Twelve Data's free tier (8 requests/min). The app-critical
+# ETFs are first, so the guided builder works after the first ~2 minutes.
+#
+# The full ~270-symbol universe is in tickers_full.txt. To load everything:
+#     python scripts/ingest.py --file data/tickers_full.txt
+# or just append tickers here and re-run (already-loaded ones are skipped).
+
+# ---- App-critical proxies (asset classes + sectors) — load these first ----
+SPY
+EFA
+AGG
+GLD
+VNQ
+BIL
+XLK
+XLV
+XLF
+XLE
+
+# ---- Broad market / core equity ----
+VOO
+VTI
+QQQ
+IWM
+DIA
+VTV
+VUG
+RSP
+
+# ---- International ----
+VEA
+VWO
+EEM
+VGK
+EWJ
+
+# ---- Bonds ----
+BND
+TLT
+IEF
+SHY
+LQD
+HYG
+TIP
+MUB
+
+# ---- Gold / commodities ----
+IAU
+SLV
+DBC
+
+# ---- Income: dividend equity ETFs ----
+SCHD
+VYM
+DVY
+HDV
+SPYD
+
+# ---- Other sectors ----
+XLY
+XLP
+XLI
+XLU
+XLB
+SMH
+
+# ---- Large-cap stocks (a spread across sectors) ----
+AAPL
+MSFT
+NVDA
+AMZN
+GOOGL
+META
+TSLA
+BRK-B
+JPM
+V
+UNH
+JNJ
+XOM
+WMT
+PG
+HD

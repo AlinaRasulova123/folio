@@ -1,0 +1,16 @@
+# Render deployment config for FOLIO.
+# Render reads this automatically when you create a "Blueprint" from the repo.
+services:
+  - type: web
+    name: folio
+    runtime: python
+    plan: free
+    buildCommand: "pip install -r requirements.txt"
+    startCommand: "uvicorn app.main:app --host 0.0.0.0 --port $PORT"
+    envVars:
+      # Twelve Data API key — set the value in the Render dashboard, NOT here.
+      - key: TWELVEDATA_API_KEY
+        sync: false
+      # Pin the Python version Render builds with.
+      - key: PYTHON_VERSION
+        value: "3.11.9"

@@ -1,0 +1,18 @@
+# Secrets — NEVER commit the API key
+td_key.txt
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Short-lived live cache and logs (not needed in the repo)
+price_cache/
+logs/
+
+# macOS
+.DS_Store
+
+# Note: price_store/ IS committed on purpose, so the deployed app has
+# price history available immediately on first load.
