@@ -22,32 +22,36 @@ def discrete_allocation(weights: dict[str, float], prices: dict[str, float],
         return {t: 0 for t in weights}, round(budget, 2)
 
     target = {t: budget * weights[t] for t in tickers}
-    shares = {t: int(math.floor(target[t] / prices[t])) for t in tickers}
-    spent = sum(shares[t] * prices[t] for t in tickers)
-    remaining = budget - spent
 
-    # Greedily spend the leftover cash: while we can still afford any share,
-    # buy one more of the ticker that is currently furthest below its target
-    # value (the gap may be negative — then we pick the "least over" one). This
-    # keeps the weights close to target AND drives idle cash below one share.
-    cheapest = min(prices[t] for t in tickers)
+    # Round each holding to the NEAREST whole number of shares of its target
+    # value — not "spend every last cent". This keeps the real portfolio faithful
+    # to the intended weights (each holding lands within half a share of target)
+    # instead of over-buying expensive shares just to zero out the cash. Whatever
+    # doesn't fit into whole shares stays as leftover cash, which we show plainly.
+    shares = {}
+    for t in tickers:
+        p = prices[t]
+        n = int(math.floor(target[t] / p))
+        if target[t] - n * p >= p / 2.0:   # closer to round up than down
+            n += 1
+        shares[t] = n
+
+    # If rounding up pushed the total over budget, drop one share at a time from
+    # whichever holding is currently the most OVER its target value.
+    spent = sum(shares[t] * prices[t] for t in tickers)
     guard = 0
-    while remaining + 1e-9 >= cheapest and guard < 1000000:
+    while spent > budget + 1e-9 and guard < 1000000:
         guard += 1
-        best, best_gap = None, -1e18
-        for t in tickers:
-            if prices[t] > remaining + 1e-9:
-                continue
-            gap = target[t] - shares[t] * prices[t]   # how far below target ($)
-            if gap > best_gap:
-                best_gap, best = gap, t
-        if best is None:
+        cand = max((t for t in tickers if shares[t] > 0),
+                   key=lambda t: shares[t] * prices[t] - target[t], default=None)
+        if cand is None:
             break
-        shares[best] += 1
-        remaining -= prices[best]
+        shares[cand] -= 1
+        spent -= prices[cand]
 
     out = {t: shares.get(t, 0) for t in weights}
-    return out, round(max(remaining, 0.0), 2)
+    leftover = budget - sum(out[t] * prices.get(t, 0) for t in weights)
+    return out, round(max(leftover, 0.0), 2)
 
 
 def ibkr_commission(shares: int, price: float, rate: float = 1.0) -> float:

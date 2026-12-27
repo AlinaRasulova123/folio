@@ -7,6 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 /* layout: bilingual guided builder — controls panel + live result; risk from a covariance model */
 :root{
@@ -43,6 +44,7 @@ header p.sub{color:var(--muted);font-size:16.5px;max-width:64ch;margin:13px 0 0}
 </style>
 <div class="topctl">
   <span class="tg" id="lang" role="group" aria-label="Language"><button data-l="ru" aria-pressed="true">RU</button><button data-l="en" aria-pressed="false">EN</button></span>
+  <button class="one" id="acctBtn">Войти</button>
   <button class="one" id="theme" aria-label="Theme">◐</button>
 </div>
 <header class="wrap">
@@ -282,6 +284,57 @@ input[type=range]{width:100%;accent-color:var(--accent);height:24px;cursor:point
 <p data-i18n="foot2"></p>
 </div></div></footer>
 
+<style>
+.modal-bg{display:none;position:fixed;inset:0;z-index:50;background:rgba(10,18,16,.55);align-items:center;justify-content:center;padding:18px}
+.modal-bg.open{display:flex}
+.modal{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:22px;width:100%;max-width:420px;position:relative;box-shadow:0 18px 50px rgba(0,0,0,.25)}
+.modal h3{font-size:20px;margin:0 0 14px}
+.modal-x{position:absolute;top:12px;right:14px;border:0;background:none;color:var(--muted);font-size:22px;line-height:1;cursor:pointer}
+.modal input{width:100%;box-sizing:border-box;padding:11px 13px;margin-bottom:10px;border:1px solid var(--line);border-radius:10px;font-size:14px;background:var(--bg);color:var(--ink)}
+.btn-primary{width:100%;padding:11px 14px;border:0;border-radius:10px;background:var(--accent);color:#fff;font-weight:600;font-size:14px;cursor:pointer;font-family:var(--body)}
+.auth-err{font-size:12.5px;color:var(--bad);min-height:17px;margin-bottom:6px}
+.auth-switch{font-size:13px;color:var(--muted);margin-top:12px;text-align:center}
+.auth-switch a{color:var(--accent);cursor:pointer;font-weight:600}
+.cab-user{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--muted);border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:14px}
+.cab-user b{color:var(--ink)}
+.linklike{border:0;background:none;color:var(--accent);cursor:pointer;font-weight:600;font-size:13px;font-family:var(--body)}
+.cab-save{display:flex;gap:8px;margin-bottom:14px}
+.cab-save input{margin-bottom:0}
+.cab-save .btn-primary{width:auto;white-space:nowrap}
+.cab-list{max-height:260px;overflow:auto;display:flex;flex-direction:column;gap:7px}
+.cab-empty{font-size:13px;color:var(--muted);text-align:center;padding:14px 0}
+.pf-row{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+.pf-nm{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pf-act{display:flex;gap:6px;flex-shrink:0}
+.pf-act button{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:5px 10px;font-size:12.5px;cursor:pointer;color:var(--ink);font-family:var(--body)}
+.pf-act .pf-del{color:var(--bad);border-color:var(--line)}
+</style>
+
+<div class="modal-bg" id="authModal">
+  <div class="modal">
+    <button class="modal-x" data-close>×</button>
+    <h3 id="authTitle">Вход</h3>
+    <input id="authEmail" type="email" placeholder="Email" autocomplete="email">
+    <input id="authPass" type="password" placeholder="Пароль" autocomplete="current-password">
+    <div class="auth-err" id="authErr"></div>
+    <button class="btn-primary" id="authSubmit">Войти</button>
+    <div class="auth-switch"><span id="authSwitchTxt"></span> <a id="authToggle"></a></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="cabModal">
+  <div class="modal">
+    <button class="modal-x" data-close>×</button>
+    <h3 id="cabTitle">Мои портфели</h3>
+    <div class="cab-user"><span><span id="cabHi"></span> <b id="cabEmail"></b></span><button class="linklike" id="logoutBtn">Выйти</button></div>
+    <div class="cab-save">
+      <input id="pfName" placeholder="Название портфеля">
+      <button class="btn-primary" id="savePfBtn">Сохранить</button>
+    </div>
+    <div class="cab-list" id="pfList"></div>
+  </div>
+</div>
+
 <script>
 // ===== Connected frontend: all portfolio maths come from the backend API =====
 const API_BASE = "";   // same origin as the server that serves this page
@@ -478,6 +531,13 @@ function renderResult(d){
  const frac=state.fractional;
  const rows=d.holdings.filter(h=>h.weight>0.004).map(h=>({...h, wt:h.weight*100,
    meta:CLASS_META[h.asset_class]||CLASS_META.us_equity}));
+ // Whole-share mode: show the ACTUAL money put into each holding (shares×price)
+ // and its real weight, so the figures match the buy list instead of the target.
+ // Fractional mode keeps the exact target (a fractional slice can hit it exactly).
+ if(!frac){
+   let inv=0; rows.forEach(r=>{ if(r.price>0) inv+=(r.shares||0)*r.price; });
+   rows.forEach(r=>{ if(r.price>0){ r.amount=(r.shares||0)*r.price; r.wt=inv>0?r.amount/inv*100:0; } });
+ }
  const shStr=r=>{ if(!(r.price>0)) return ""; const n=frac?(r.amount/r.price).toFixed(2):r.shares;
    return ` · ${n} ${ru?"шт":"sh"} × ${money(r.price)}`; };
  let acc=0;const stops=rows.map(r=>{const s=`${r.meta.color} ${acc.toFixed(2)}% ${(acc+r.wt).toFixed(2)}%`;acc+=r.wt;return s;});
@@ -693,12 +753,109 @@ document.getElementById("mode").addEventListener("click",e=>{const btn=e.target.
 document.getElementById("search").addEventListener("input",e=>{state.search=e.target.value;buildCatalog();});
 document.getElementById("lang").addEventListener("click",e=>{const btn=e.target.closest("button");if(!btn)return;const l=btn.dataset.l;if(l===state.lang)return;
  state.lang=l;[...document.querySelectorAll("#lang button")].forEach(b=>b.setAttribute("aria-pressed",b.dataset.l===l));
- applyStatic();buildGoals();buildHorizon();buildSectors();buildMethods();buildPresets();buildFilters();buildCatalog();amtEl.value=fmt(state.amount);render();});
+ applyStatic();buildGoals();buildHorizon();buildSectors();buildMethods();buildPresets();buildFilters();buildCatalog();amtEl.value=fmt(state.amount);render();refreshAcctUI();});
 document.getElementById("divonly").addEventListener("change",e=>{state.divOnly=e.target.checked;buildCatalog();});
 document.getElementById("theme").onclick=()=>{const r=document.documentElement;const dark=getComputedStyle(r).getPropertyValue("color-scheme").includes("dark");
  const c=r.getAttribute("data-theme");r.setAttribute("data-theme",c==="dark"?"light":c==="light"?"dark":(dark?"light":"dark"));};
 
 applyStatic();buildGoals();buildHorizon();buildSectors();buildMethods();buildPresets();buildFilters();buildCatalog();showMode();render();
+
+// ===== Accounts & saved portfolios (Supabase) =====
+const SB_URL="https://nblfhogfievkmaqertlk.supabase.co";
+const SB_KEY="sb_publishable_0zHJi6HSpvV3lQYh17Ut-w_gnZa-e1T";
+let sb=null, authUser=null, authMode="login";
+try{ sb = window.supabase && window.supabase.createClient(SB_URL, SB_KEY); }catch(e){ sb=null; }
+
+function acctLabel(){ return authUser ? (L()==="ru"?"Кабинет":"Account") : (L()==="ru"?"Войти":"Sign in"); }
+function refreshAcctUI(){ const b=document.getElementById("acctBtn"); if(b) b.textContent=acctLabel(); }
+function escH(s){return String(s==null?"":s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function openModal(id){document.getElementById(id).classList.add("open");}
+function closeModal(id){document.getElementById(id).classList.remove("open");}
+
+function captureConfig(){ return {mode:state.mode,amount:state.amount,cur:state.cur,goal:state.goal,risk:state.risk,hor:state.hor,sectors:[...state.sectors],picks:[...state.picks],method:state.method,preset:state.preset,exclude:[...state.exclude],fractional:state.fractional}; }
+function applyConfig(c){ c=c||{};
+  state.mode=c.mode||"guided"; state.amount=+c.amount||10000; state.cur=c.cur||"usd";
+  state.goal=(c.goal==null?1:c.goal); state.risk=(c.risk==null?50:c.risk); state.hor=(c.hor==null?1:c.hor);
+  state.sectors=c.sectors||[]; state.picks=c.picks||[]; state.method=c.method||"rule";
+  state.preset=c.preset||null; state.exclude=c.exclude||[]; state.fractional=!!c.fractional;
+  const a=document.getElementById("amt"); if(a) a.value=fmt(state.amount);
+  const cs=document.getElementById("csym"); if(cs) cs.textContent=state.cur==="usd"?"$":"₽";
+  document.querySelectorAll("#cur button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.c===state.cur));
+  document.querySelectorAll("#mode button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.m===state.mode));
+  const rk=document.getElementById("risk"); if(rk) rk.value=state.risk;
+  const rl=document.getElementById("risklbl"); if(rl) rl.textContent=riskLbl();
+  buildGoals();buildHorizon();buildSectors();buildMethods();buildPresets();buildFilters();buildCatalog();showMode();render();
+}
+
+function renderAuthModal(){ const ru=L()==="ru", login=authMode==="login";
+  document.getElementById("authTitle").textContent=login?(ru?"Вход":"Sign in"):(ru?"Регистрация":"Sign up");
+  document.getElementById("authSubmit").textContent=login?(ru?"Войти":"Sign in"):(ru?"Зарегистрироваться":"Sign up");
+  document.getElementById("authSwitchTxt").textContent=login?(ru?"Нет аккаунта?":"No account?"):(ru?"Уже есть аккаунт?":"Have an account?");
+  document.getElementById("authToggle").textContent=login?(ru?"Регистрация":"Sign up"):(ru?"Вход":"Sign in");
+  document.getElementById("authPass").placeholder=ru?"Пароль":"Password";
+  document.getElementById("authErr").textContent="";
+}
+
+const acctBtn=document.getElementById("acctBtn");
+if(acctBtn) acctBtn.addEventListener("click",()=>{
+  if(!sb){ alert(L()==="ru"?"Сервис авторизации недоступен.":"Auth service unavailable."); return; }
+  if(authUser) openCabinet(); else { authMode="login"; renderAuthModal(); openModal("authModal"); }
+});
+document.getElementById("authToggle").addEventListener("click",()=>{ authMode=authMode==="login"?"signup":"login"; renderAuthModal(); });
+document.getElementById("authSubmit").addEventListener("click",async()=>{
+  const ru=L()==="ru", err=document.getElementById("authErr");
+  const email=document.getElementById("authEmail").value.trim(), pass=document.getElementById("authPass").value;
+  if(!email||!pass){ err.textContent=ru?"Введите email и пароль.":"Enter email and password."; return; }
+  err.textContent=ru?"Секунду…":"One moment…";
+  try{
+    const res = authMode==="login"
+      ? await sb.auth.signInWithPassword({email,password:pass})
+      : await sb.auth.signUp({email,password:pass});
+    if(res.error){ err.textContent=res.error.message; return; }
+    if(authMode==="signup" && !(res.data&&res.data.session)){ err.textContent=ru?"Аккаунт создан. Подтвердите email по ссылке из письма, затем войдите.":"Account created. Confirm via the email link, then sign in."; authMode="login"; renderAuthModal(); return; }
+    closeModal("authModal"); document.getElementById("authPass").value="";
+  }catch(e){ err.textContent=String(e.message||e); }
+});
+
+async function openCabinet(){ const ru=L()==="ru";
+  document.getElementById("cabTitle").textContent=ru?"Мои портфели":"My portfolios";
+  document.getElementById("cabHi").textContent=ru?"Вы вошли как":"Signed in as";
+  document.getElementById("logoutBtn").textContent=ru?"Выйти":"Sign out";
+  document.getElementById("savePfBtn").textContent=ru?"Сохранить":"Save";
+  document.getElementById("pfName").placeholder=ru?"Название портфеля":"Portfolio name";
+  document.getElementById("cabEmail").textContent=authUser?authUser.email:"";
+  openModal("cabModal"); await loadPortfolios();
+}
+document.getElementById("logoutBtn").addEventListener("click",async()=>{ if(sb) await sb.auth.signOut(); closeModal("cabModal"); });
+document.getElementById("savePfBtn").addEventListener("click",async()=>{
+  const ru=L()==="ru";
+  const name=(document.getElementById("pfName").value||"").trim() || (ru?"Мой портфель":"My portfolio");
+  const {error}=await sb.from("portfolios").insert({name,config:captureConfig()});
+  if(error){ alert(error.message); return; }
+  document.getElementById("pfName").value=""; await loadPortfolios();
+});
+async function loadPortfolios(){ const ru=L()==="ru", box=document.getElementById("pfList");
+  box.innerHTML=`<p class="cab-empty">${ru?"Загрузка…":"Loading…"}</p>`;
+  const {data,error}=await sb.from("portfolios").select("id,name,created_at").order("created_at",{ascending:false});
+  if(error){ box.innerHTML=`<p class="cab-empty">${escH(error.message)}</p>`; return; }
+  if(!data||!data.length){ box.innerHTML=`<p class="cab-empty">${ru?"Пока нет сохранённых портфелей.":"No saved portfolios yet."}</p>`; return; }
+  box.innerHTML=data.map(p=>`<div class="pf-row"><span class="pf-nm">${escH(p.name)}</span><span class="pf-act"><button data-load="${p.id}">${ru?"Открыть":"Open"}</button><button data-del="${p.id}" class="pf-del">✕</button></span></div>`).join("");
+  box.querySelectorAll("[data-load]").forEach(b=>b.addEventListener("click",()=>loadOne(b.dataset.load)));
+  box.querySelectorAll("[data-del]").forEach(b=>b.addEventListener("click",()=>delOne(b.dataset.del)));
+}
+async function loadOne(id){ const {data,error}=await sb.from("portfolios").select("config").eq("id",id).single();
+  if(error){ alert(error.message); return; } applyConfig(data.config||{}); closeModal("cabModal");
+}
+async function delOne(id){ const ru=L()==="ru"; if(!confirm(ru?"Удалить портфель?":"Delete this portfolio?")) return; await sb.from("portfolios").delete().eq("id",id); await loadPortfolios(); }
+
+document.querySelectorAll(".modal-bg").forEach(m=>m.addEventListener("click",e=>{ if(e.target===m) m.classList.remove("open"); }));
+document.querySelectorAll("[data-close]").forEach(b=>b.addEventListener("click",e=>e.target.closest(".modal-bg").classList.remove("open")));
+
+if(sb){
+  sb.auth.getSession().then(({data})=>{ authUser=data&&data.session?data.session.user:null; refreshAcctUI(); });
+  sb.auth.onAuthStateChange((_e,session)=>{ authUser=session?session.user:null; refreshAcctUI(); });
+}
+refreshAcctUI();
 
 </script>
 </body>
