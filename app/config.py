@@ -4,6 +4,7 @@ These mirror the prototype so the backend produces consistent results, but here
 the covariance and expected returns are ESTIMATED from real price history
 instead of being hard-coded.
 """
+import os
 
 # Risk-free rate (annual), used for the Sharpe ratio and VaR.
 RISK_FREE = 0.04
@@ -25,9 +26,14 @@ STORE_DIR = "price_store"
 CACHE_DIR = "price_cache"
 
 # A stored series older than this many days is considered stale and refreshed
-# on access (so prices stay reasonably current without a nightly job).
-# 1 = refresh daily: the first use of a ticker each day pulls the latest close.
-STORE_STALE_DAYS = 1
+# on access. Freshness is meant to come from the scheduled nightly batch
+# (launchd locally, a Render Cron Job in the cloud), NOT from re-downloading on
+# every user click — that makes the UI slow and burns the API rate limit.
+# So this is a FALLBACK threshold: serve the stored price unless it is older
+# than this. Override per-environment via the STORE_STALE_DAYS env var — e.g.
+# set it high (365) on the free cloud tier so the committed store is always
+# served instantly.
+STORE_STALE_DAYS = int(os.environ.get("STORE_STALE_DAYS", "5"))
 
 # Minimum number of overlapping observations required to trust an estimate.
 MIN_OBS = 120
